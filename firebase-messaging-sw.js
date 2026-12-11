@@ -15,7 +15,7 @@ messaging.onBackgroundMessage(function (payload) {
   var notif = payload.notification || {};
   var title = notif.title || 'Someone joined your Rummy table';
   var body = notif.body || 'Tap to jump in.';
-  var url = data.url || '__RUMMY_LIVE_URL__';
+  var url = data.url || 'https://rummy-xi-five.vercel.app';
   self.registration.showNotification(title, {
     body: body,
     icon: '/icon-192.png',
@@ -27,7 +27,7 @@ messaging.onBackgroundMessage(function (payload) {
 
 self.addEventListener('notificationclick', function (event) {
   event.notification.close();
-  var url = (event.notification.data && event.notification.data.url) || '__RUMMY_LIVE_URL__';
+  var url = (event.notification.data && event.notification.data.url) || 'https://rummy-xi-five.vercel.app';
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
       for (var i = 0; i < list.length; i++) {

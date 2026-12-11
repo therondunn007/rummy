@@ -27,6 +27,6 @@
   "orientation": "portrait",
   "scope": "./",
   "short_name": "Rummy",
-  "start_url": "__RUMMY_LIVE_URL__",
+  "start_url": "https://rummy-xi-five.vercel.app",
   "theme_color": "#2e1a47"
 }
