@@ -66,7 +66,7 @@ module.exports = async (req, res) => {
     }
 
     const code = roomData.meta.code || room;
-    const url = '__RUMMY_LIVE_URL__?room=' + code;
+    const url = 'https://rummy-xi-five.vercel.app?room=' + code;
 
     // Collect this person's tokens, keeping their push keys so dead tokens
     // can be removed afterwards.

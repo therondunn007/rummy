@@ -92,7 +92,7 @@ module.exports = async (req, res) => {
     await guardRef.set({ ts: Date.now() });
 
     const code = (roomData.meta && roomData.meta.code) || room;
-    const url = '__RUMMY_LIVE_URL__?room=' + code;
+    const url = 'https://rummy-xi-five.vercel.app?room=' + code;
 
     const tokens = [];
     const tokSnap = await db.ref('pushTokens/' + toUid).get();
