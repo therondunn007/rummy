@@ -4457,15 +4457,19 @@ try{ mpLoadSdk().catch(function(){}); }catch(e){}
    own /api/notify endpoint, which pushes a pop-up to every other seated
    player's phone — even with the app closed. Tapping the pop-up opens
    the game at that table (handled by /firebase-messaging-sw.js, which
-   the messaging SDK registers itself — this page never registers a
-   service worker). Everything here is guarded: no Notification /
+   the messaging SDK registers itself in its OWN push scope
+   (/firebase-cloud-messaging-push-scope) when getToken is called with
+   no serviceWorkerRegistration — never register it manually at scope
+   '/', that collides with the app's sw.js registration and closed-app
+   pushes get dropped). Everything here is guarded: no Notification /
    serviceWorker / PushManager support means no prompt, no error, and
    multiplayer works exactly as before. The VAPID key is public by
    design — it only identifies this app to the push services. */
 var PUSH_VAPID_KEY='BKwmI-dy5JBzPoN1fQNN50k89tTGWarYQiecOGRI3sWX8CJhD2z1vc28YmsC9OdOOaqusV5cVY805Iei-zMRDvI';
 var PUSH_ASKED_KEY='rummy.pushAsked.v1';
 var PUSH_TOKEN_KEY='rummy.pushToken.v1';
-var pushMessaging=null, pushSdkPromise=null;
+var PUSH_OFF_KEY='rummy.pushOff.v1'; /* user turned it off in Menu: don't silently re-enable */
+var pushMessaging=null, pushSdkPromise=null, pushEnableBusy=false;
 function pushSupported(){
   return ('Notification' in window) && ('serviceWorker' in navigator) && ('PushManager' in window);
 }
@@ -4473,7 +4477,7 @@ function pushSaved(){
   try{ return JSON.parse(localStorage.getItem(PUSH_TOKEN_KEY)||'null'); }catch(e){ return null; }
 }
 function pushIsOn(){ var s=pushSaved(); return !!(s && s.token); }
-function pushSyncMenuHint(){ var h=$('notifyHint'); if(h) h.textContent=pushIsOn()?'on':'off'; }
+function pushSyncMenuHint(){ var h=$('notifyHint'); if(h) h.textContent=(('Notification' in window)&&Notification.permission==='denied')?'blocked':(pushIsOn()?'on':'off'); }
 function mpLoadMessagingSdk(){
   if(window.firebase && window.firebase.messaging) return Promise.resolve();
   if(pushSdkPromise) return pushSdkPromise;
@@ -4489,7 +4493,7 @@ function mpLoadMessagingSdk(){
     });
   }).then(function(){
     if(!(window.firebase && window.firebase.messaging)) throw new Error('sdk');
-  });
+  }).catch(function(e){ pushSdkPromise=null; throw e; });
   return pushSdkPromise;
 }
 function pushInitMessaging(){
@@ -4514,7 +4518,7 @@ function pushInitMessaging(){
         toast((cleanName(data.hostName||'')||'The host')+' started the game ♥');
       }else{
         var who=cleanName(data.joinerName||'')||'Someone';
-        toast(note.body || (who+' joined your table ♥'));
+        toast(note.title || (who+' joined your table ♥'));
       }
       try{ beep(880,0.09,0.05); }catch(e){}
     });
@@ -4543,8 +4547,11 @@ function pushSaveToken(token){
     return true;
   }).catch(function(){ return false; });
 }
-function pushEnable(){
+function pushEnable(explicit){
   if(!pushSupported()) return Promise.resolve(false);
+  if(explicit){ try{ localStorage.removeItem(PUSH_OFF_KEY); }catch(e){} }
+  if(pushEnableBusy) return Promise.resolve(pushIsOn());
+  pushEnableBusy=true;
   return pushInitMessaging().then(function(msg){
     if(!msg) return false;
     return Notification.requestPermission().then(function(perm){
@@ -4554,13 +4561,15 @@ function pushEnable(){
         return pushSaveToken(token);
       });
     });
-  }).catch(function(){ return false; });
+  }).then(function(ok){ pushEnableBusy=false; return ok; },
+          function(){ pushEnableBusy=false; return false; });
 }
 function pushDisable(){
   var saved=pushSaved();
   var jobs=[];
-  if(saved && saved.key && MP.db && MP.uid){
-    jobs.push(MP.db.ref('pushTokens/'+MP.uid+'/'+saved.key).set(null).catch(function(){}));
+  try{ localStorage.setItem(PUSH_OFF_KEY,'1'); }catch(e){}
+  if(saved && saved.key && MP.db && (MP.uid||saved.uid)){
+    jobs.push(MP.db.ref('pushTokens/'+(MP.uid||saved.uid)+'/'+saved.key).set(null).catch(function(){}));
   }
   try{ localStorage.removeItem(PUSH_TOKEN_KEY); }catch(e){}
   pushSyncMenuHint();
@@ -4569,14 +4578,21 @@ function pushDisable(){
   }
   return Promise.all(jobs).then(function(){ pushSyncMenuHint(); });
 }
-/* Ask once — the first time this player creates or joins a table. */
+/* Ask once (first open / create / join; Later or denied = never re-ask,
+   Menu toggle still works). But when permission is ALREADY granted,
+   silently re-register on every open — even if a token is saved:
+   tokens rotate, the saved entry may have been pruned server-side,
+   the anonymous uid may have changed, and this is also what arms the
+   foreground onMessage handler for the session. The old early return
+   on pushIsOn() meant none of that ever happened after first enable.
+   Exception: a player who turned notifications OFF in the Menu stays
+   off until they turn them back on there. */
 function pushMaybeAsk(){
   if(!pushSupported()) return;
-  if(pushIsOn()) return;
-  var asked=false;
-  try{ asked=!!localStorage.getItem(PUSH_ASKED_KEY); }catch(e){}
-  if(Notification.permission==='granted'){ pushEnable(); return; }
-  if(asked || Notification.permission==='denied') return;
+  var asked=false, off=false;
+  try{ asked=!!localStorage.getItem(PUSH_ASKED_KEY); off=!!localStorage.getItem(PUSH_OFF_KEY); }catch(e){}
+  if(Notification.permission==='granted'){ if(!off) pushEnable(); return; }
+  if(pushIsOn() || asked || Notification.permission==='denied') return;
   var ov=$('notifyOverlay'); if(ov) ov.classList.add('on');
 }
 function pushMarkAsked(){ try{ localStorage.setItem(PUSH_ASKED_KEY,'1'); }catch(e){} }
@@ -6675,7 +6691,7 @@ $('mpCreateBtn').addEventListener('click', mpCreate);
 $('notifyAllowBtn').addEventListener('click', function(){
   pushMarkAsked();
   $('notifyOverlay').classList.remove('on');
-  pushEnable().then(function(ok){
+  pushEnable(true).then(function(ok){
     toast(ok ? 'Table notifications on — you\'ll get a pop-up when someone joins ♥' : 'Notifications didn\'t turn on — check your browser\'s notification permission for this site.');
   });
 });
@@ -6690,7 +6706,7 @@ $('notifyBtn').addEventListener('click', function(){
   if(pushIsOn()){
     pushDisable().then(function(){ toast('Table notifications off — no more join pop-ups on this phone.'); });
   } else {
-    pushEnable().then(function(ok){
+    pushEnable(true).then(function(ok){
       toast(ok ? 'Table notifications on — you\'ll get a pop-up when someone joins your table ♥' : 'Notifications didn\'t turn on — check your browser\'s notification permission for this site.');
     });
   }

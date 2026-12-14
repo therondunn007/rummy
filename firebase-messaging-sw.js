@@ -1,5 +1,8 @@
 // Firebase Cloud Messaging service worker for Rummy.
-// Registered automatically by Firebase Messaging as /firebase-messaging-sw.js.
+// Registered automatically by Firebase Messaging as /firebase-messaging-sw.js
+// in its own push scope (/firebase-cloud-messaging-push-scope) — the page
+// must never register it manually at scope '/', which would collide with
+// the app service worker /sw.js.
 // Shows the "someone joined your table" and "the host started the game"
 // notifications when the app is closed; tapping one opens the game
 // straight at that table.
@@ -21,7 +24,8 @@ messaging.onBackgroundMessage(function (payload) {
     icon: '/icon-192.png',
     badge: '/icon-192.png',
     data: { url: url },
-    tag: data.tag || 'rummy-table-join'
+    tag: data.tag || 'rummy-table-join',
+    renotify: true
   });
 });
 
