@@ -5,6 +5,7 @@
 // environment variable (set in the Vercel dashboard). It is never committed
 // to the repo, and the key value never appears in logs or responses.
 const admin = require('firebase-admin');
+const { sendPush, errorCode } = require('./_push');
 
 let app = null;
 function getApp() {
@@ -54,32 +55,14 @@ module.exports = async (req, res) => {
     const url = 'https://rummy-xi-five.vercel.app?room=' + code;
     const name = String(joinerName || 'Someone').slice(0, 40);
 
-    const tokens = [];
-    for (const uid of uids) {
-      if (uid === joinerUid) continue;
-      const tokSnap = await db.ref('pushTokens/' + uid).get();
-      if (!tokSnap.exists()) continue;
-      const val = tokSnap.val();
-      if (typeof val === 'string') tokens.push(val);
-      else if (val && typeof val === 'object') {
-        for (const k of Object.keys(val)) {
-          const t = val[k];
-          if (typeof t === 'string') tokens.push(t);
-          else if (t && typeof t.token === 'string') tokens.push(t.token);
-        }
-      }
-    }
-    if (!tokens.length) return res.status(200).json({ sent: 0, reason: 'no tokens for other players' });
-
-    const result = await admin.messaging().sendEachForMulticast({
-      tokens,
+    const out = await sendPush(admin, db, uids.filter((u) => u !== joinerUid), {
       notification: { title: name + ' joined your table', body: 'Tap to jump in.' },
-      data: { room: code, url },
+      data: { room: code, url, type: 'join', joinerName: name, tag: 'rummy-table-join' },
       webpush: { fcm_options: { link: url } },
-    });
-    return res.status(200).json({ sent: result.successCount, failed: result.failureCount });
+    }, 'notify');
+    return res.status(200).json(out);
   } catch (e) {
     console.error('notify error', e && e.message ? e.message : e);
-    return res.status(500).json({ error: 'notify failed' });
+    return res.status(500).json({ error: 'notify failed: ' + errorCode(e) });
   }
 };

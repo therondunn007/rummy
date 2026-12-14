@@ -11,6 +11,7 @@
 // bypasses the RTDB rules, so no rules change is needed). Entries are tiny
 // and die with the room when the daily sweep deletes it.
 const admin = require('firebase-admin');
+const { sendPush, errorCode } = require('./_push');
 
 let app = null;
 function getApp() {
@@ -94,30 +95,14 @@ module.exports = async (req, res) => {
     const code = (roomData.meta && roomData.meta.code) || room;
     const url = 'https://rummy-xi-five.vercel.app?room=' + code;
 
-    const tokens = [];
-    const tokSnap = await db.ref('pushTokens/' + toUid).get();
-    if (tokSnap.exists()) {
-      const val = tokSnap.val();
-      if (typeof val === 'string') tokens.push(val);
-      else if (val && typeof val === 'object') {
-        for (const k of Object.keys(val)) {
-          const t = val[k];
-          if (typeof t === 'string') tokens.push(t);
-          else if (t && typeof t.token === 'string') tokens.push(t.token);
-        }
-      }
-    }
-    if (!tokens.length) return res.status(200).json({ sent: 0, reason: 'no tokens' });
-
-    const result = await admin.messaging().sendEachForMulticast({
-      tokens,
+    const out = await sendPush(admin, db, [toUid], {
       notification: { title: 'Your turn at the table', body: 'Tap to play your card.' },
       data: { room: code, url, type: 'nudge', tag: 'rummy-nudge' },
       webpush: { fcm_options: { link: url } },
-    });
-    return res.status(200).json({ sent: result.successCount, failed: result.failureCount });
+    }, 'nudge');
+    return res.status(200).json(out);
   } catch (e) {
     console.error('nudge error', e && e.message ? e.message : e);
-    return res.status(500).json({ error: 'nudge failed' });
+    return res.status(500).json({ error: 'nudge failed: ' + errorCode(e) });
   }
 };

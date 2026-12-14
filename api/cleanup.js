@@ -8,6 +8,7 @@ const DB_URL = 'https://spades-multiplayer-65d6c-default-rtdb.firebaseio.com';
 
 function getApp() {
   if (admin.apps.length) return admin.apps[0];
+  if (!process.env.FIREBASE_SERVICE_ACCOUNT) throw new Error('FIREBASE_SERVICE_ACCOUNT not configured');
   const sa = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
   return admin.initializeApp({
     credential: admin.credential.cert(sa),
@@ -61,7 +62,7 @@ module.exports = async (req, res) => {
     }
     return res.status(200).json({ checked: Object.keys(rooms).length, deleted, kept });
   } catch (e) {
-    console.error('cleanup failed', e);
-    return res.status(500).json({ error: 'cleanup failed' });
+    console.error('cleanup failed', (e && (e.code || e.message)) || e);
+    return res.status(500).json({ error: 'cleanup failed: ' + ((e && (e.code || e.message)) || 'unknown') });
   }
 };

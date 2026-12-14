@@ -11,6 +11,7 @@
 // Tokens shape: pushTokens/{uid}/{pushKey} = {token, at}.
 // All responses are HTTP 200 JSON so the client never retries.
 const admin = require('firebase-admin');
+const { sendPush, errorCode } = require('./_push');
 
 let app = null;
 function getApp() {
@@ -68,48 +69,15 @@ module.exports = async (req, res) => {
     const code = roomData.meta.code || room;
     const url = 'https://rummy-xi-five.vercel.app?room=' + code;
 
-    // Collect this person's tokens, keeping their push keys so dead tokens
-    // can be removed afterwards.
-    const tokSnap = await db.ref('pushTokens/' + uid).get();
-    const tokenPairs = [];
-    if (tokSnap.exists()) {
-      const val = tokSnap.val();
-      if (typeof val === 'string') tokenPairs.push({ key: null, token: val });
-      else if (val && typeof val === 'object') {
-        for (const k of Object.keys(val)) {
-          const t = val[k];
-          if (typeof t === 'string') tokenPairs.push({ key: k, token: t });
-          else if (t && typeof t.token === 'string') tokenPairs.push({ key: k, token: t.token });
-        }
-      }
-    }
-    if (!tokenPairs.length) return res.status(200).json({ sent: 0, reason: 'no-tokens' });
-
-    const tokens = tokenPairs.map((p) => p.token);
-    const result = await admin.messaging().sendEachForMulticast({
-      tokens,
+    const out = await sendPush(admin, db, [uid], {
       notification: { title: 'A seat opened at your table', body: 'Tap to take your seat.' },
-      data: { room: code, url },
+      data: { room: code, url, type: 'queue', tag: 'rummy-queue' },
       webpush: { fcm_options: { link: url } },
-    });
-
-    // Drop tokens FCM says are dead so the next notify doesn't keep trying them.
-    if (result.responses) {
-      const dead = [];
-      result.responses.forEach((r, i) => {
-        if (!r.success && r.error && r.error.code &&
-          (r.error.code === 'messaging/registration-token-not-registered' ||
-           r.error.code === 'messaging/invalid-registration-token')) {
-          dead.push(tokenPairs[i].key);
-        }
-      });
-      for (const key of dead) {
-        if (key) await db.ref('pushTokens/' + uid + '/' + key).remove().catch(() => {});
-      }
-    }
-    return res.status(200).json({ sent: result.successCount, failed: result.failureCount });
+    }, 'queue-notify');
+    if (!out.tokens) return res.status(200).json({ sent: 0, reason: 'no-tokens' });
+    return res.status(200).json(out);
   } catch (e) {
     console.error('queue-notify error', e && e.message ? e.message : e);
-    return res.status(500).json({ error: 'queue-notify failed' });
+    return res.status(500).json({ error: 'queue-notify failed: ' + errorCode(e) });
   }
 };
