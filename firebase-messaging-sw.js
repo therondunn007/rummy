@@ -16,8 +16,8 @@ const messaging = firebase.messaging();
 messaging.onBackgroundMessage(function (payload) {
   var data = payload.data || {};
   var notif = payload.notification || {};
-  var title = notif.title || 'Someone joined your Rummy table';
-  var body = notif.body || 'Tap to jump in.';
+  var title = data.title || notif.title || 'Someone joined your Rummy table';
+  var body = data.body || notif.body || 'Tap to jump in.';
   var url = data.url || 'https://rummy-xi-five.vercel.app';
   self.registration.showNotification(title, {
     body: body,
